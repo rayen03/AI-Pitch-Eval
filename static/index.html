@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PitchLens — AI-Powered Investor Evaluation System</title>
+  <meta name="description" content="PitchLens simulates venture capital evaluation of early-stage startup pitch decks using AI. Get VC-caliber feedback on your pitch." />
+  <style>
+    /* ── Google Fonts ─────────────────────────────────────────────────── */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+    /* ── Design Tokens ────────────────────────────────────────────────── */
+    :root {
+      --bg: #0D0F14;
+      --surface: #161A23;
+      --surface-alt: #1C2130;
+      --border: #252A35;
+      --border-light: #2E3446;
+      --accent: #4F7EFF;
+      --accent-glow: rgba(79, 126, 255, 0.15);
+      --accent-dim: rgba(79, 126, 255, 0.08);
+      --warning: #F0A500;
+      --warning-dim: rgba(240, 165, 0, 0.10);
+      --danger: #E54D4D;
+      --danger-dim: rgba(229, 77, 77, 0.10);
+      --success: #2ECC8A;
+      --success-dim: rgba(46, 204, 138, 0.10);
+      --text: #E8EAF0;
+      --muted: #7A8099;
+      --font-heading: 'Space Grotesk', sans-serif;
+      --font-body: 'Inter', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* ── Reset & Base ─────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      font-size: 15px;
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: var(--font-body);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    /* ── Subtle grid background ───────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(79, 126, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(79, 126, 255, 0.03) 1px, transparent 1px);
+      background-size: 60px 60px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Header ───────────────────────────────────────────────────────── */
+    header {
+      position: relative;
+      z-index: 1;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(22, 26, 35, 0.95) 0%, var(--bg) 100%);
+      backdrop-filter: blur(20px);
+      padding: 1.6rem 2rem;
+      text-align: center;
+    }
+
+    header .logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      margin-bottom: 0.35rem;
+    }
+
+    header .logo-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, var(--accent), #7B61FF);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      box-shadow: 0 0 24px rgba(79, 126, 255, 0.25);
+    }
+
+    header h1 {
+      font-family: var(--font-heading);
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #fff 30%, var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.5px;
+    }
+
+    header p {
+      font-size: 0.85rem;
+      color: var(--muted);
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      font-weight: 500;
+    }
+
+    /* ── Main Layout ──────────────────────────────────────────────────── */
+    .app-container {
+      position: relative;
+      z-index: 1;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 2rem;
+      display: grid;
+      grid-template-columns: 35fr 65fr;
+      gap: 2rem;
+      min-height: calc(100vh - 120px);
+    }
+
+    @media (max-width: 900px) {
+      .app-container {
+        grid-template-columns: 1fr;
+        padding: 1rem;
+      }
+    }
+
+    /* ── Input Panel ──────────────────────────────────────────────────── */
+    .input-panel {
+      position: sticky;
+      top: 2rem;
+      align-self: start;
+    }
+
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      transition: border-color var(--transition);
+    }
+
+    .panel-card:hover {
+      border-color: var(--border-light);
+    }
+
+    .panel-card h2 {
+      font-family: var(--font-heading);
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+    }
+
+    .panel-card .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+
+    .deck-textarea {
+      width: 100%;
+      min-height: 220px;
+      max-height: 400px;
+      padding: 1rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      resize: vertical;
+      transition: border-color var(--transition), box-shadow var(--transition);
+      outline: none;
+    }
+
+    .deck-textarea::placeholder { color: var(--muted); }
+    .deck-textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .char-count {
+      text-align: right;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+      font-family: var(--font-mono);
+    }
+
+    .btn-evaluate {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      width: 100%;
+      margin-top: 1rem;
+      padding: 0.85rem 1.5rem;
+      font-family: var(--font-heading);
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), #6366F1);
+      border: none;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all var(--transition);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-evaluate::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.1), transparent);
+      opacity: 0;
+      transition: opacity var(--transition);
+    }
+
+    .btn-evaluate:hover::before { opacity: 1; }
+    .btn-evaluate:hover { transform: translateY(-1px); box-shadow: 0 8px 30px rgba(79, 126, 255, 0.3); }
+    .btn-evaluate:active { transform: translateY(0); }
+
+    .btn-evaluate:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+
+    .spinner {
+      display: none;
+      width: 18px;
+      height: 18px;
+      border: 2.5px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .btn-evaluate.loading .spinner { display: block; }
+    .btn-evaluate.loading .btn-label { display: none; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* sample deck toggle */
+    .sample-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.75rem;
+      padding: 0;
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-family: var(--font-body);
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: color var(--transition);
+    }
+    .sample-toggle:hover { color: #7B9FFF; }
+
+    /* ── Results Panel ────────────────────────────────────────────────── */
+    .results-panel {
+      min-height: 400px;
+    }
+
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      min-height: 400px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty-state .icon {
+      font-size: 3.5rem;
+      margin-bottom: 1rem;
+      opacity: 0.4;
+    }
+
+    .empty-state h3 {
+      font-family: var(--font-heading);
+      font-size: 1.15rem;
+      color: var(--text);
+      margin-bottom: 0.4rem;
+      font-weight: 600;
+    }
+
+    .empty-state p { font-size: 0.85rem; max-width: 340px; }
+
+    /* ── Result Cards ─────────────────────────────────────────────────── */
+    .result-section {
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .result-section.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Verdict Banner */
+    .verdict-banner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      margin-bottom: 1.25rem;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .verdict-banner .startup-name {
+      font-family: var(--font-heading);
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    .verdict-banner .score-display {
+      font-family: var(--font-mono);
+      font-size: 3rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .verdict-meta {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-top: 0.5rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      letter-spacing: 0.3px;
+    }
+
+    .badge-pass { background: var(--success-dim); color: var(--success); border: 1px solid rgba(46,204,138,0.2); }
+    .badge-conditional { background: var(--warning-dim); color: var(--warning); border: 1px solid rgba(240,165,0,0.2); }
+    .badge-hard-pass { background: var(--danger-dim); color: var(--danger); border: 1px solid rgba(229,77,77,0.2); }
+
+    .signal-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+
+    .signal-bar label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    .signal-track {
+      flex: 1;
+      height: 6px;
+      background: var(--bg);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .signal-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* Summary Card */
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .summary-card h3 {
+      font-family: var(--font-heading);
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 0.75rem;
+    }
+
+    .summary-card p {
+      font-size: 0.95rem;
+      line-height: 1.75;
+      color: var(--text);
+    }
+
+    /* Dimension Cards */
+    .dimension-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .dimension-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1rem;
+    }
+
+    .dimension-title {
+      font-family: var(--font-heading);
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .dimension-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 0.15rem;
+    }
+
+    .dimension-score {
+      font-family: var(--font-mono);
+      font-size: 1.75rem;
+      font-weight: 700;
+    }
+
+    .score-danger { color: var(--danger); }
+    .score-warning { color: var(--warning); }
+    .score-success { color: var(--success); }
+
+    /* Collapsible lists */
+    .eval-list-section {
+      margin-top: 0.75rem;
+    }
+
+    .eval-list-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      width: 100%;
+      background: none;
+      border: none;
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0.5rem 0;
+      transition: color var(--transition);
+    }
+
+    .eval-list-toggle:hover { color: var(--accent); }
+
+    .eval-list-toggle .chevron {
+      font-size: 0.65rem;
+      transition: transform var(--transition);
+      color: var(--muted);
+    }
+
+    .eval-list-toggle.expanded .chevron { transform: rotate(90deg); }
+
+    .eval-list-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .eval-list-content.open {
+      max-height: 600px;
+    }
+
+    .eval-list {
+      list-style: none;
+      padding: 0.25rem 0 0.5rem 0;
+    }
+
+    .eval-list li {
+      position: relative;
+      padding: 0.5rem 0.75rem 0.5rem 1rem;
+      margin-bottom: 0.35rem;
+      font-size: 0.87rem;
+      line-height: 1.55;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border-left: 3px solid transparent;
+    }
+
+    .eval-list.strengths li { border-left-color: var(--success); }
+    .eval-list.weaknesses li { border-left-color: var(--danger); }
+    .eval-list.insights li { border-left-color: var(--accent); }
+    .eval-list.risks li { border-left-color: var(--warning); }
+
+    /* Extra fields */
+    .psf-detail {
+      margin-top: 0.75rem;
+      padding: 1rem;
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+
+    .psf-detail .psf-row {
+      margin-bottom: 0.6rem;
+    }
+
+    .psf-detail .psf-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 0.15rem;
+    }
+
+    .psf-detail .psf-value {
+      font-size: 0.88rem;
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    /* Missing sections */
+    .missing-sections {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.5rem;
+    }
+
+    .missing-tag {
+      display: inline-block;
+      padding: 0.25rem 0.6rem;
+      background: var(--warning-dim);
+      color: var(--warning);
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid rgba(240,165,0,0.15);
+    }
+
+    /* Investor Questions */
+    .questions-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .questions-card h3 {
+      font-family: var(--font-heading);
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .question-list {
+      list-style: none;
+      counter-reset: q;
+    }
+
+    .question-list li {
+      counter-increment: q;
+      padding: 0.85rem 1rem 0.85rem 2.75rem;
+      margin-bottom: 0.5rem;
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      position: relative;
+      transition: border-color var(--transition);
+    }
+
+    .question-list li:hover { border-color: var(--accent); }
+
+    .question-list li::before {
+      content: counter(q);
+      position: absolute;
+      left: 0.9rem;
+      top: 0.85rem;
+      width: 22px;
+      height: 22px;
+      background: var(--accent-dim);
+      color: var(--accent);
+      border-radius: 50%;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Footer note */
+    .footer-note {
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--muted);
+      padding: 1.5rem 1rem;
+      border-top: 1px solid var(--border);
+      margin-top: 1rem;
+      line-height: 1.6;
+    }
+
+    /* Error card */
+    .error-card {
+      background: var(--danger-dim);
+      border: 1px solid rgba(229, 77, 77, 0.3);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+    }
+
+    .error-card h3 {
+      font-family: var(--font-heading);
+      font-size: 1rem;
+      color: var(--danger);
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .error-card p {
+      font-size: 0.88rem;
+      color: var(--text);
+      line-height: 1.6;
+      word-break: break-word;
+    }
+
+    /* ── Scrollbar ────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* ── Responsive tweaks ────────────────────────────────────────────── */
+    @media (max-width: 900px) {
+      .input-panel { position: static; }
+      .verdict-banner { grid-template-columns: 1fr; text-align: center; }
+      .verdict-banner .score-display { font-size: 2.5rem; }
+      .verdict-meta { justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Header ──────────────────────────────────────────────────────── -->
+  <header>
+    <div class="logo-row">
+      <div class="logo-icon">◉</div>
+      <h1>PitchLens</h1>
+    </div>
+    <p>AI-Powered Investor Evaluation System</p>
+  </header>
+
+  <!-- ── Main ────────────────────────────────────────────────────────── -->
+  <main class="app-container">
+
+    <!-- Left: Input -->
+    <aside class="input-panel">
+      <div class="panel-card">
+        <h2>Pitch Deck Input</h2>
+        <p class="hint">Paste the full text content of your pitch deck below (100 – 100,000 characters).</p>
+        <textarea
+          id="deckInput"
+          class="deck-textarea"
+          placeholder="Paste your pitch deck text here…&#10;&#10;Include slides covering: Problem, Solution, Market, Traction, Team, Business Model, Ask."
+          spellcheck="false"
+        ></textarea>
+        <div class="char-count"><span id="charCount">0</span> / 100,000</div>
+        <button id="evaluateBtn" class="btn-evaluate" type="button">
+          <span class="btn-label">◉ Evaluate Deck</span>
+          <span class="spinner"></span>
+        </button>
+        <button class="sample-toggle" id="sampleBtn" type="button">▸ Load sample pitch deck</button>
+      </div>
+    </aside>
+
+    <!-- Right: Results -->
+    <section class="results-panel" id="resultsPanel">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">◎</div>
+        <h3>No Evaluation Yet</h3>
+        <p>Paste your pitch deck text and click Evaluate to receive VC-caliber analysis.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Footer ──────────────────────────────────────────────────────── -->
+  <footer class="footer-note" id="footerNote" style="display:none;">
+    Calibrated against benchmark-quality pitch decks (Airbnb '09, Dropbox, Uber, Coinbase). Output simulates VC evaluation logic and does not constitute financial advice.
+  </footer>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <script>
+    /* ── Elements ──────────────────────────────────────────────────── */
+    const deckInput    = document.getElementById('deckInput');
+    const charCount    = document.getElementById('charCount');
+    const evaluateBtn  = document.getElementById('evaluateBtn');
+    const sampleBtn    = document.getElementById('sampleBtn');
+    const resultsPanel = document.getElementById('resultsPanel');
+    const emptyState   = document.getElementById('emptyState');
+    const footerNote   = document.getElementById('footerNote');
+
+    /* ── Character counter ────────────────────────────────────────── */
+    deckInput.addEventListener('input', () => {
+      charCount.textContent = deckInput.value.length.toLocaleString();
+    });
+
+    /* ── Sample deck ──────────────────────────────────────────────── */
+    const SAMPLE_DECK = `# NovaPay — Frictionless Payments for Emerging Markets
+
+## Slide 1: Title
+NovaPay — Banking the Next Billion
+Seed Round | $2.5M Target
+
+## Slide 2: Problem
+Over 1.4 billion adults in Sub-Saharan Africa and Southeast Asia remain unbanked or underbanked. Traditional banks require physical branches, extensive KYC documentation, and minimum balances that exclude low-income earners. Mobile money solutions like M-Pesa dominate specific markets but lack interoperability across borders and cannot support merchant payments at scale.
+
+Small merchants (earning $5-50/day) lose 15-30% of potential revenue due to cash-only operations: theft, counterfeit currency, inability to offer credit, and no transaction records for loan eligibility.
+
+## Slide 3: Solution
+NovaPay is a mobile-first payment platform that enables merchants and consumers to transact via USSD and smartphone apps — no bank account required. Our platform provides:
+- Instant merchant onboarding via biometric KYC (face + voice, 90 seconds)
+- QR-code and USSD-based payments (works on $20 feature phones)
+- Auto-generated transaction histories that serve as credit scoring inputs
+- Cross-border settlement across 6 African currencies via our liquidity pool
+
+## Slide 4: Market Size
+- TAM: $48B — total digital payments volume in Sub-Saharan Africa by 2027 (McKinsey)
+- SAM: $8.2B — merchant payment processing in our 3 launch markets (Kenya, Nigeria, Ghana)
+- SOM: $410M — achievable with 5% merchant penetration in Year 3
+- We model bottom-up from 200K active merchants × $2,050 avg annual processing volume × 1% take rate
+
+## Slide 5: Traction
+- Live in Kenya since Q2 2024 with 12,400 active merchants
+- $1.8M monthly transaction volume (growing 22% MoM)
+- 94% merchant retention at 6 months
+- 340 merchants onboarded per week organically (no paid acquisition)
+- LOIs signed with 3 Tier-2 banks for credit product integration
+
+## Slide 6: Business Model
+Revenue streams:
+1. Transaction fees: 1.0% per transaction (merchants pay)
+2. FX spread: 0.5% on cross-border settlements
+3. Credit scoring API: Licensed to partner banks at $0.30 per credit query
+Unit economics: CAC $4.20 | LTV $186 | LTV/CAC = 44x
+
+## Slide 7: Competition
+Competitors: M-Pesa, Flutterwave, Paystack (now Stripe)
+Our differentiation:
+- Works on USSD (M-Pesa is mobile money, not merchant payments)
+- Cross-border by default (Paystack is Nigeria-first, limited multi-currency)
+- Credit scoring layer is proprietary — competitors don't generate lending data
+- 90-second biometric onboarding vs. 3-5 day KYC at incumbents
+
+## Slide 8: Team
+- Sarah Kimani (CEO): Former Head of Mobile Payments at Safaricom (8 years). Led M-Pesa merchant expansion in East Africa.
+- David Osei (CTO): Ex-Stripe engineer (5 years). Built Stripe's sub-Saharan payment routing engine.
+- Amara Diallo (COO): McKinsey engagement manager, financial inclusion practice. Led digital payments research across 12 African markets.
+
+## Slide 9: Go-to-Market
+Phase 1 (Months 1-6): Direct sales in Nairobi market clusters — target 500 merchants/month via field agents
+Phase 2 (Months 7-12): Agent referral network — existing merchants recruit others for 0.1% revenue share
+Phase 3 (Year 2): Bank partnerships for co-branded merchant onboarding; expansion to Lagos and Accra
+
+## Slide 10: The Ask
+Raising $2.5M Seed Round
+Use of funds:
+- 40% Engineering (cross-border settlement, credit scoring API)
+- 25% Market expansion (Lagos, Accra launch)
+- 20% Sales team (field agents in 3 markets)
+- 15% Operations & compliance
+Target milestones: 50K active merchants, $10M monthly volume by Month 18`;
+
+    sampleBtn.addEventListener('click', () => {
+      deckInput.value = SAMPLE_DECK;
+      charCount.textContent = SAMPLE_DECK.length.toLocaleString();
+      deckInput.style.height = 'auto';
+      deckInput.style.height = Math.min(deckInput.scrollHeight, 400) + 'px';
+    });
+
+    /* ── Evaluate ─────────────────────────────────────────────────── */
+    evaluateBtn.addEventListener('click', async () => {
+      const text = deckInput.value.trim();
+      if (text.length < 100) {
+        showError('Input too short', 'Please paste at least 100 characters of pitch deck content.');
+        return;
+      }
+      if (text.length > 100000) {
+        showError('Input too long', 'Pitch deck text must be 100,000 characters or fewer.');
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await fetch('/evaluate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deck_text: text }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || `Server error ${res.status}`);
+        }
+
+        const data = await res.json();
+        renderResults(data);
+      } catch (e) {
+        showError('Evaluation Failed', e.message);
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    function setLoading(on) {
+      evaluateBtn.disabled = on;
+      evaluateBtn.classList.toggle('loading', on);
+    }
+
+    /* ── Error rendering ──────────────────────────────────────────── */
+    function showError(title, message) {
+      resultsPanel.innerHTML = `
+        <div class="error-card result-section">
+          <h3>⚠ ${esc(title)}</h3>
+          <p>${esc(message)}</p>
+        </div>`;
+      requestAnimationFrame(() => {
+        resultsPanel.querySelector('.result-section').classList.add('visible');
+      });
+      footerNote.style.display = 'none';
+    }
+
+    /* ── Result rendering ─────────────────────────────────────────── */
+    function renderResults(d) {
+      emptyState.style.display = 'none';
+      footerNote.style.display = 'block';
+
+      const verdictClass = verdictBadgeClass(d.overall_verdict);
+      const scoreClass   = scoreColorClass(d.overall_score);
+      const signalColor  = signalBarColor(d.fundability_signal);
+      const signalWidth  = signalBarWidth(d.fundability_signal);
+
+      let html = '';
+
+      /* 1 — Verdict Banner */
+      html += `
+        <div class="verdict-banner result-section" data-delay="0">
+          <div>
+            <div class="startup-name">${esc(d.startup_name)}</div>
+            <div class="verdict-meta">
+              <span class="badge ${verdictClass}">${esc(d.overall_verdict)}</span>
+              <span class="badge" style="background:var(--accent-dim);color:var(--accent);border:1px solid rgba(79,126,255,0.2);">
+                ${esc(d.fundability_signal)} Signal
+              </span>
+            </div>
+            <div class="signal-bar">
+              <label>Fundability</label>
+              <div class="signal-track">
+                <div class="signal-fill" style="width:0%;background:${signalColor};" data-width="${signalWidth}"></div>
+              </div>
+            </div>
+          </div>
+          <div class="score-display ${scoreClass}">${d.overall_score}</div>
+        </div>`;
+
+      /* 2 — Executive Summary */
+      html += `
+        <div class="summary-card result-section" data-delay="1">
+          <h3>Executive Summary</h3>
+          <p>${esc(d.executive_summary)}</p>
+        </div>`;
+
+      /* 3 — Dimension Cards */
+      const dims = [
+        { key: 'deck_clarity',          title: 'Deck Clarity',           data: d.dimensions.deck_clarity },
+        { key: 'narrative_storytelling', title: 'Narrative & Storytelling', data: d.dimensions.narrative_storytelling },
+        { key: 'problem_solution_fit',   title: 'Problem–Solution Fit',   data: d.dimensions.problem_solution_fit },
+      ];
+
+      dims.forEach((dim, i) => {
+        const sc = scoreColorClass(dim.data.score);
+        html += `<div class="dimension-card result-section" data-delay="${i + 2}">`;
+        html += `
+          <div class="dimension-header">
+            <div>
+              <div class="dimension-title">${dim.title}</div>
+              <div class="dimension-label">${esc(dim.data.label)}</div>
+            </div>
+            <div class="dimension-score ${sc}">${dim.data.score}</div>
+          </div>`;
+
+        /* Collapsible lists */
+        html += collapsibleList('Strengths', dim.data.strengths, 'strengths', true);
+        html += collapsibleList('Weaknesses', dim.data.weaknesses, 'weaknesses', true);
+        html += collapsibleList('Insights', dim.data.insights, 'insights', false);
+
+        /* PSF extras */
+        if (dim.key === 'problem_solution_fit') {
+          const psf = dim.data;
+          html += `
+            <div class="psf-detail">
+              <div class="psf-row"><div class="psf-label">Problem Identified</div><div class="psf-value">${esc(psf.problem_identified)}</div></div>
+              <div class="psf-row"><div class="psf-label">Solution Identified</div><div class="psf-value">${esc(psf.solution_identified)}</div></div>
+              <div class="psf-row"><div class="psf-label">Fit Assessment</div><div class="psf-value">${esc(psf.fit_assessment)}</div></div>
+            </div>`;
+          html += collapsibleList('Investor Risks', psf.investor_risks, 'risks', true);
+        }
+
+        /* Narrative missing sections */
+        if (dim.key === 'narrative_storytelling' && dim.data.missing_sections && dim.data.missing_sections.length) {
+          html += `<div class="eval-list-section"><div class="eval-list-toggle" style="cursor:default;"><span style="font-size:0.72rem;color:var(--warning);">▸</span> Missing Sections</div>
+            <div class="missing-sections">${dim.data.missing_sections.map(s => `<span class="missing-tag">${esc(s)}</span>`).join('')}</div></div>`;
+        }
+
+        html += `</div>`;
+      });
+
+      /* 4 — Investor Questions */
+      html += `
+        <div class="questions-card result-section" data-delay="5">
+          <h3>◎ Due Diligence Questions</h3>
+          <ol class="question-list">
+            ${d.top_3_investor_questions.map(q => `<li>${esc(q)}</li>`).join('')}
+          </ol>
+        </div>`;
+
+      resultsPanel.innerHTML = html;
+
+      /* Staggered animation */
+      const sections = resultsPanel.querySelectorAll('.result-section');
+      sections.forEach((el) => {
+        const delay = parseInt(el.dataset.delay || 0) * 150;
+        setTimeout(() => {
+          el.classList.add('visible');
+          /* Animate signal bar fill */
+          const fill = el.querySelector('.signal-fill');
+          if (fill) {
+            setTimeout(() => { fill.style.width = fill.dataset.width; }, 100);
+          }
+        }, delay);
+      });
+
+      /* Wire up collapsible toggles */
+      resultsPanel.querySelectorAll('.eval-list-toggle[data-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const content = btn.nextElementSibling;
+          const isOpen  = content.classList.contains('open');
+          content.classList.toggle('open', !isOpen);
+          btn.classList.toggle('expanded', !isOpen);
+        });
+      });
+    }
+
+    /* ── Helpers ───────────────────────────────────────────────────── */
+    function collapsibleList(title, items, cls, startOpen) {
+      if (!items || !items.length) return '';
+      const openClass    = startOpen ? 'open' : '';
+      const expandClass  = startOpen ? 'expanded' : '';
+      return `
+        <div class="eval-list-section">
+          <button class="eval-list-toggle ${expandClass}" data-toggle>
+            <span class="chevron">▶</span> ${title} <span style="color:var(--muted);font-weight:400;">(${items.length})</span>
+          </button>
+          <div class="eval-list-content ${openClass}">
+            <ul class="eval-list ${cls}">
+              ${items.map(item => `<li>${esc(item)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>`;
+    }
+
+    function scoreColorClass(score) {
+      if (score < 40) return 'score-danger';
+      if (score < 70) return 'score-warning';
+      return 'score-success';
+    }
+
+    function verdictBadgeClass(verdict) {
+      if (verdict === 'Pass') return 'badge-pass';
+      if (verdict === 'Conditional Pass') return 'badge-conditional';
+      return 'badge-hard-pass';
+    }
+
+    function signalBarColor(signal) {
+      if (signal === 'Strong') return 'var(--success)';
+      if (signal === 'Moderate') return 'var(--warning)';
+      return 'var(--danger)';
+    }
+
+    function signalBarWidth(signal) {
+      if (signal === 'Strong') return '90%';
+      if (signal === 'Moderate') return '55%';
+      return '25%';
+    }
+
+    function esc(str) {
+      const d = document.createElement('div');
+      d.textContent = String(str);
+      return d.innerHTML;
+    }
+  </script>
+</body>
+</html>
