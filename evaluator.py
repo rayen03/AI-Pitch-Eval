@@ -142,21 +142,30 @@ async def evaluate_deck(model: genai.GenerativeModel, deck_text: str) -> Evaluat
     cleaned_text = preprocess_text(deck_text)
     user_prompt = build_user_prompt(cleaned_text)
 
-    fallback_models = ["gemini-1.5-flash", "gemini-1.5-pro"]
-    current_model = model
+    fallback_models = ["gemini-2.5-flash", "gemini-3.5-flash"]
+    
+    # Normalize model names to avoid "models/" prefix discrepancy
+    primary_name = model.model_name.replace("models/", "")
+    models_to_try = [primary_name] + [m for m in fallback_models if m != primary_name]
+    
+    # Get generation config if present, otherwise default
+    gen_config = getattr(model, "_generation_config", None) or genai.GenerationConfig(
+        temperature=0.2,
+        top_p=0.8,
+    )
+    
     last_exc = None
-
-    # Try primary model first, then fallbacks
-    models_to_try = [model.model_name] + [m for m in fallback_models if m != model.model_name]
 
     for model_name in models_to_try:
         try:
-            if model_name != model.model_name:
-                # Initialize fallback model dynamically
+            # If it's the primary model, use it directly. Otherwise, instantiate fallback.
+            if model_name == primary_name:
+                current_model = model
+            else:
                 current_model = genai.GenerativeModel(
                     model_name=model_name,
-                    system_instruction=model.system_instruction,
-                    generation_config=model.generation_config,
+                    system_instruction=SYSTEM_PROMPT,
+                    generation_config=gen_config,
                 )
             
             response = await current_model.generate_content_async(user_prompt)
@@ -193,6 +202,12 @@ def _clamp_scores(data: dict) -> dict:
         elif key == "score" or key == "overall_score":
             if isinstance(value, (int, float)):
                 data[key] = max(0, min(100, int(value)))
+            elif isinstance(value, str):
+                try:
+                    num_val = float(value)
+                    data[key] = max(0, min(100, int(num_val)))
+                except ValueError:
+                    pass
     return data
 
 
@@ -207,10 +222,21 @@ def parse_and_validate(raw_text: str) -> EvaluationResponse:
 
     try:
         data = json.loads(cleaned)
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            f"Gemini returned invalid JSON: {exc}\n\n--- RAW OUTPUT ---\n{raw_text}"
-        ) from exc
+    except json.JSONDecodeError:
+        # Fallback: try to extract JSON from text by finding the outer-most { ... }
+        start_idx = cleaned.find("{")
+        end_idx = cleaned.rfind("}")
+        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+            try:
+                data = json.loads(cleaned[start_idx:end_idx + 1])
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Gemini returned invalid JSON (fallback parsing failed): {exc}\n\n--- RAW OUTPUT ---\n{raw_text}"
+                ) from exc
+        else:
+            raise ValueError(
+                f"Gemini returned invalid JSON (no curly braces found): \n\n--- RAW OUTPUT ---\n{raw_text}"
+            )
 
     _clamp_scores(data)
 

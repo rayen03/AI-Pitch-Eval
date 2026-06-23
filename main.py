@@ -31,8 +31,10 @@ if not GEMINI_API_KEY:
 
 genai.configure(api_key=GEMINI_API_KEY)
 
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
 model = genai.GenerativeModel(
-    model_name="gemini-2.0-flash",
+    model_name=GEMINI_MODEL,
     system_instruction=SYSTEM_PROMPT,
     generation_config=genai.GenerationConfig(
         temperature=0.2,
