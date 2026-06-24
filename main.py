@@ -90,7 +90,7 @@ async def evaluate_deck_endpoint(request: EvaluationRequest):
             groq_client,
             primary_model=GEMINI_MODEL,
         )
-    except genai_errors.ClientError as exc:
+    except genai_errors.APIError as exc:
         raise HTTPException(status_code=502, detail=f"Gemini API error: {exc}") from exc
     except APIStatusError as exc:
         raise HTTPException(status_code=502, detail=f"Groq API error: {exc}") from exc

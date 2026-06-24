@@ -161,14 +161,18 @@ async def _call_groq(client: AsyncGroq, user_prompt: str) -> str:
 # ── Quota / rate-limit helpers ────────────────────────────────────────────────
 
 def _is_quota_error(exc: Exception) -> bool:
-    """Return True if *exc* represents a 429 rate-limit / quota-exhausted response."""
-    if isinstance(exc, genai_errors.ClientError):
-        # google.genai exposes the HTTP status code via .code
-        if getattr(exc, "code", None) == 429:
+    """Return True if *exc* represents a retryable error (quota or service unavailable).
+
+    The Gemini SDK raises ``ClientError`` (429) or ``ServerError`` (503), both subclasses
+    of ``APIError``. We treat HTTP 429 and 503 as conditions that should trigger
+    fallback to the next provider in the chain.
+    """
+    if isinstance(exc, genai_errors.APIError):
+        code = getattr(exc, "code", None)
+        if code in (429, 503):
             return True
-        # Fallback: inspect the message / status string
         msg = (str(exc) + str(getattr(exc, "status", ""))).lower()
-        return "quota" in msg or "resource_exhausted" in msg or "429" in msg
+        return "quota" in msg or "resource_exhausted" in msg or "unavailable" in msg or "503" in msg
     return False
 
 
@@ -204,7 +208,7 @@ async def evaluate_deck(
             logger.info("Trying Gemini model: %s", model_name)
             raw = await _call_gemini(gemini_client, model_name, user_prompt)
             return parse_and_validate(raw)
-        except genai_errors.ClientError as exc:
+        except genai_errors.APIError as exc:
             if _is_quota_error(exc):
                 logger.warning(
                     "Gemini %s quota exhausted — stepping down. %s", model_name, exc
@@ -215,9 +219,18 @@ async def evaluate_deck(
                 logger.error("Gemini %s API error (non-recoverable): %s", model_name, exc)
                 raise
         except Exception as exc:
-            # Catch-all for unexpected SDK errors
-            logger.error("Gemini %s unexpected error: %s", model_name, exc)
-            raise
+            # Check if the unexpected error is due to quota or service unavailability (e.g., 503)
+            if _is_quota_error(exc):
+                logger.warning(
+                    "Gemini %s quota or service unavailable (caught as generic exception). Stepping down. %s",
+                    model_name,
+                    exc,
+                )
+                last_exc = exc
+                continue
+            else:
+                logger.error("Gemini %s unexpected error: %s", model_name, exc)
+                raise
 
     # All Gemini models quota-exhausted — try Groq
     if groq_client is not None:

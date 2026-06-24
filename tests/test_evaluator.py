@@ -21,6 +21,19 @@ def _make_quota_error() -> genai_errors.ClientError:
     )
 
 
+def _make_server_unavailable_error() -> genai_errors.ServerError:
+    return genai_errors.ServerError(
+        503,
+        {
+            "error": {
+                "code": 503,
+                "message": "This model is currently experiencing high demand.",
+                "status": "UNAVAILABLE",
+            }
+        },
+    )
+
+
 def _make_mock_client() -> MagicMock:
     """Minimal google.genai.Client stub."""
     mock_response = MagicMock()
@@ -165,6 +178,26 @@ async def test_evaluate_deck_steps_down_to_groq_on_quota():
 
 
 @pytest.mark.asyncio
+async def test_evaluate_deck_steps_down_on_server_unavailable():
+    """A 503 ServerError from all Gemini models should trigger the Groq fallback."""
+    groq_mock = AsyncMock()
+
+    with patch(
+        "evaluator._call_gemini",
+        new_callable=AsyncMock,
+        side_effect=_make_server_unavailable_error(),
+    ), patch(
+        "evaluator._call_groq",
+        new_callable=AsyncMock,
+        return_value=VALID_JSON_RESPONSE,
+    ) as groq_call:
+        result = await evaluate_deck(_make_mock_client(), "A" * 100, groq_client=groq_mock)
+
+    groq_call.assert_called_once()
+    assert isinstance(result, EvaluationResponse)
+
+
+@pytest.mark.asyncio
 async def test_evaluate_deck_propagates_non_quota_gemini_error():
     """A non-429 ClientError should propagate immediately without trying Groq."""
     fatal = genai_errors.ClientError(
@@ -173,7 +206,7 @@ async def test_evaluate_deck_propagates_non_quota_gemini_error():
 
     with patch("evaluator._call_gemini", new_callable=AsyncMock, side_effect=fatal), \
          patch("evaluator._call_groq", new_callable=AsyncMock) as groq_call:
-        with pytest.raises(genai_errors.ClientError):
+        with pytest.raises(genai_errors.APIError):
             await evaluate_deck(_make_mock_client(), "A" * 100)
 
     groq_call.assert_not_called()
