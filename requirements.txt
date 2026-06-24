@@ -1,8 +1,9 @@
 fastapi
 uvicorn[standard]
-google-generativeai
+google-genai
 python-dotenv
 pydantic
+groq
 pytest
 pytest-asyncio
 httpx

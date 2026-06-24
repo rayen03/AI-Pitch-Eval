@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -11,46 +12,47 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-import google.generativeai as genai
-from google.api_core import exceptions as google_exceptions
+from google import genai
+from google.genai import errors as genai_errors
+from groq import AsyncGroq, APIStatusError
 
 from models import EvaluationRequest, EvaluationResponse
-from evaluator import evaluate_deck, SYSTEM_PROMPT
+from evaluator import evaluate_deck, SYSTEM_PROMPT  # noqa: F401 (SYSTEM_PROMPT re-exported)
 
-# ── Environment & API key ───────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+# ── Environment ───────────────────────────────────────────────────────────────
 
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
-    raise RuntimeError(
-        "GEMINI_API_KEY is not set. Create a .env file with GEMINI_API_KEY=<your key>."
-    )
+    raise RuntimeError("GEMINI_API_KEY is not set in .env")
 
-# ── Gemini client — initialised once at module level ────────────────────────
-
-genai.configure(api_key=GEMINI_API_KEY)
-
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
-model = genai.GenerativeModel(
-    model_name=GEMINI_MODEL,
-    system_instruction=SYSTEM_PROMPT,
-    generation_config=genai.GenerationConfig(
-        temperature=0.2,
-        top_p=0.8,
-    ),
-)
+# ── Provider clients — initialised once at module level ───────────────────────
 
-# ── FastAPI app ──────────────────────────────────────────────────────────────
+# New google.genai async client — replaces the deprecated google.generativeai package
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+
+# Groq client is optional — gracefully absent if key not set
+groq_client: AsyncGroq | None = AsyncGroq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+
+if groq_client:
+    logger.info("Groq fallback provider initialised (model: llama-3.3-70b-versatile)")
+else:
+    logger.warning("GROQ_API_KEY not set — Groq fallback provider disabled")
+
+# ── FastAPI app ───────────────────────────────────────────────────────────────
 
 app = FastAPI(
     title="PitchLens",
     description="AI-Powered Investor Evaluation System",
-    version="1.0.0",
+    version="1.1.0",
 )
 
-# CORS — wide open for local dev convenience
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -59,37 +61,40 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Static files
 static_dir = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 
-# ── Routes ───────────────────────────────────────────────────────────────────
+# ── Routes ────────────────────────────────────────────────────────────────────
 
 @app.get("/")
 async def root():
-    """Serve the frontend."""
     return FileResponse(str(static_dir / "index.html"))
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "gemini_model": GEMINI_MODEL,
+        "groq_fallback": groq_client is not None,
+    }
 
 
 @app.post("/evaluate", response_model=EvaluationResponse)
 async def evaluate_deck_endpoint(request: EvaluationRequest):
-    """Evaluate a pitch deck using the Gemini-powered VC simulation."""
     try:
-        result = await evaluate_deck(model, request.deck_text)
-        return result
-    except google_exceptions.GoogleAPIError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Gemini API error: {exc}",
-        ) from exc
+        return await evaluate_deck(
+            gemini_client,
+            request.deck_text,
+            groq_client,
+            primary_model=GEMINI_MODEL,
+        )
+    except genai_errors.ClientError as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini API error: {exc}") from exc
+    except APIStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Groq API error: {exc}") from exc
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Evaluation parsing failed: {exc}",
-        ) from exc
+        raise HTTPException(status_code=422, detail=f"Evaluation parsing failed: {exc}") from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unexpected error: {exc}",
-        ) from exc
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {exc}") from exc

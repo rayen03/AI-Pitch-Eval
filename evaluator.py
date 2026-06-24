@@ -1,17 +1,31 @@
-"""PitchLens — Prompt engineering, Gemini invocation, response parsing & validation."""
+"""PitchLens — Prompt engineering, provider dispatch, parsing & validation.
+
+Provider chain (in order):
+  1. Gemini 2.5 Flash  (primary — free tier, 5 RPM)
+  2. Gemini 2.0 Flash  (secondary — free tier, 15 RPM)
+  3. Groq / llama-3.3-70b-versatile  (tertiary — generous free tier, no RPM wall)
+
+Each provider is tried in sequence. A quota error (429) from Gemini causes an
+immediate step-down to the next provider — the user is never blocked waiting
+for a retry-after delay inside the chain.
+"""
 
 from __future__ import annotations
 
 import json
+import logging
 import re
+from typing import Optional
 
-# pyrefly: ignore [missing-import]
-import google.generativeai as genai
-from google.api_core import exceptions as google_exceptions
+from google import genai
+from google.genai import errors as genai_errors
+from groq import AsyncGroq, APIStatusError
 
 from models import EvaluationResponse
 
-# ── System prompt ────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+# ── System prompt ─────────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """\
 You are a General Partner at a top-tier venture capital firm on par with Sequoia \
@@ -28,101 +42,75 @@ Calibrate your judgment against benchmark-quality decks:
 • Coinbase (seed deck) — timing thesis and regulatory awareness
 
 Apply real venture evaluation logic:
-1. **Market sizing** — Is the TAM bottoms-up or reverse-engineered? Penalize \
-   top-down TAM with no serviceable market drill-down.
-2. **Defensibility** — Network effects, switching costs, proprietary data, \
-   regulatory moats? Flag absence explicitly.
-3. **Founder-market fit** — Does the deck convey domain expertise or relevant \
-   unfair advantages?
-4. **Monetization clarity** — Is the business model stated with unit economics \
-   or at least a pricing hypothesis?
-5. **Distribution strategy** — How will the startup acquire its first 1,000 \
-   customers? Penalize "build it and they will come."
-6. **Timing** — Why now? Macro tailwinds, regulatory shifts, technology inflections.
+1. Market sizing — Is the TAM bottoms-up or reverse-engineered?
+2. Defensibility — Network effects, switching costs, proprietary data, regulatory moats?
+3. Founder-market fit — Does the deck convey domain expertise or unfair advantages?
+4. Monetization clarity — Is the business model stated with unit economics?
+5. Distribution strategy — How will the startup acquire its first 1,000 customers?
+6. Timing — Why now? Macro tailwinds, regulatory shifts, technology inflections.
 
 ## Scoring Guidelines
 
-• **Penalize**: vague language, excessive buzzword density, reverse-engineered \
-  TAM, missing narrative steps, unsubstantiated claims, "we have no competitors."
-• **Reward**: specificity, honest market sizing, tight problem→solution causality, \
-  customer discovery evidence, named pilot customers, concrete traction metrics.
-• Every listed **strength** must be directly evidenced from the deck text — \
-  **no generic praise**.
-• Flag investment-grade red flags as `investor_risks` (examples: \
-  "No stated defensibility mechanism", "TAM appears reverse-engineered from \
-  desired valuation", "No distribution strategy articulated").
+Penalize: vague language, buzzword density, reverse-engineered TAM, missing narrative \
+steps, unsubstantiated claims, "we have no competitors."
+Reward: specificity, honest market sizing, tight problem-solution causality, customer \
+discovery evidence, named pilot customers, concrete traction metrics.
+Every listed strength must be directly evidenced from the deck text — no generic praise.
 
 ## Output Contract
 
-Respond ONLY with a single valid JSON object matching the schema below. \
-No markdown fences. No preamble. No trailing text. No commentary outside the JSON.
+Respond ONLY with a single valid JSON object matching the schema below.
+No markdown fences. No preamble. No trailing text.
 
 {
-  "startup_name": "<string — extracted or inferred from deck>",
-  "executive_summary": "<string — 2-4 sentence VC-style investment memo summary>",
+  "startup_name": "<string>",
+  "executive_summary": "<2-4 sentence VC-style investment memo summary>",
   "overall_score": <int 0-100>,
-  "overall_verdict": "<'Pass' | 'Conditional Pass' | 'Hard Pass'>",
-  "fundability_signal": "<'Strong' | 'Moderate' | 'Weak'>",
+  "overall_verdict": "<Pass | Conditional Pass | Hard Pass>",
+  "fundability_signal": "<Strong | Moderate | Weak>",
   "dimensions": {
     "deck_clarity": {
       "score": <int 0-100>,
       "label": "<short label>",
-      "strengths": ["<evidence-backed strength>", ...],
-      "weaknesses": ["<specific weakness>", ...],
-      "insights": ["<actionable insight>", ...]
+      "strengths": ["<evidence-backed strength>"],
+      "weaknesses": ["<specific weakness>"],
+      "insights": ["<actionable insight>"]
     },
     "narrative_storytelling": {
       "score": <int 0-100>,
       "label": "<short label>",
-      "strengths": [...],
-      "weaknesses": [...],
-      "insights": [...],
-      "missing_sections": ["<e.g. 'Competition slide', 'Go-to-market strategy'>", ...]
+      "strengths": [],
+      "weaknesses": [],
+      "insights": [],
+      "missing_sections": ["<e.g. Competition slide>"]
     },
     "problem_solution_fit": {
       "score": <int 0-100>,
       "label": "<short label>",
-      "strengths": [...],
-      "weaknesses": [...],
-      "insights": [...],
-      "problem_identified": "<1-2 sentence problem statement as understood>",
-      "solution_identified": "<1-2 sentence solution statement as understood>",
-      "fit_assessment": "<assessment of causal link between problem and solution>",
-      "investor_risks": ["<specific risk flag>", ...]
+      "strengths": [],
+      "weaknesses": [],
+      "insights": [],
+      "problem_identified": "<1-2 sentence problem statement>",
+      "solution_identified": "<1-2 sentence solution statement>",
+      "fit_assessment": "<assessment of causal link>",
+      "investor_risks": ["<specific risk flag>"]
     }
   },
-  "top_3_investor_questions": [
-    "<pointed question a partner would ask in a Monday meeting>",
-    "<second question>",
-    "<third question>"
-  ]
+  "top_3_investor_questions": ["<question 1>", "<question 2>", "<question 3>"]
 }
 
-Score ranges:
-• 0-39  → weak / significant gaps
-• 40-69 → moderate / needs improvement
-• 70-89 → solid / investable with caveats
-• 90-100 → exceptional / benchmark-grade
-
-Overall verdict mapping:
-• overall_score >= 70 → "Pass"
-• 40 <= overall_score < 70 → "Conditional Pass"
-• overall_score < 40 → "Hard Pass"
-
-Fundability signal mapping:
-• overall_score >= 75 → "Strong"
-• 50 <= overall_score < 75 → "Moderate"
-• overall_score < 50 → "Weak"
+Score ranges: 0-39 weak, 40-69 moderate, 70-89 solid, 90-100 exceptional.
+Verdict: >=70 Pass, 40-69 Conditional Pass, <40 Hard Pass.
+Fundability: >=75 Strong, 50-74 Moderate, <50 Weak.
 """
 
 
-# ── Gemini interaction ───────────────────────────────────────────────────────
+# ── Prompt helpers ────────────────────────────────────────────────────────────
 
 def build_user_prompt(deck_text: str) -> str:
-    """Wrap the raw deck text in an evaluation request for the model."""
     return (
-        "Evaluate the following startup pitch deck text as a seasoned VC partner. "
-        "Apply your full evaluation framework and return the JSON evaluation.\n\n"
+        "Evaluate the following startup pitch deck as a seasoned VC partner. "
+        "Return the JSON evaluation and nothing else.\n\n"
         "--- BEGIN PITCH DECK ---\n"
         f"{deck_text}\n"
         "--- END PITCH DECK ---"
@@ -130,126 +118,175 @@ def build_user_prompt(deck_text: str) -> str:
 
 
 def preprocess_text(text: str) -> str:
-    """Preprocess text to reduce token footprint while preserving meaning."""
-    # Replace multiple consecutive spaces with a single space
     text = re.sub(r"[ \t]+", " ", text)
-    # Replace three or more consecutive newlines with two newlines (paragraphs)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
-async def evaluate_deck(model: genai.GenerativeModel, deck_text: str) -> EvaluationResponse:
-    """Send the deck to Gemini for evaluation and return a validated response."""
-    cleaned_text = preprocess_text(deck_text)
-    user_prompt = build_user_prompt(cleaned_text)
+# ── Provider implementations ──────────────────────────────────────────────────
 
-    fallback_models = ["gemini-2.5-flash", "gemini-3.5-flash"]
-    
-    # Normalize model names to avoid "models/" prefix discrepancy
-    primary_name = model.model_name.replace("models/", "")
-    models_to_try = [primary_name] + [m for m in fallback_models if m != primary_name]
-    
-    # Get generation config if present, otherwise default
-    gen_config = getattr(model, "_generation_config", None) or genai.GenerationConfig(
-        temperature=0.2,
-        top_p=0.8,
+async def _call_gemini(client: genai.Client, model_name: str, user_prompt: str) -> str:
+    """Attempt a single Gemini model call via the new google.genai SDK.
+
+    Raises:
+        genai_errors.ClientError: on quota (429) or other API errors.
+    """
+    response = await client.aio.models.generate_content(
+        model=model_name,
+        contents=user_prompt,
+        config=genai.types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            temperature=0.2,
+            top_p=0.8,
+            max_output_tokens=2048,
+        ),
     )
-    
-    last_exc = None
+    return response.text
 
-    for model_name in models_to_try:
+
+async def _call_groq(client: AsyncGroq, user_prompt: str) -> str:
+    """Call Groq with llama-3.3-70b-versatile as the emergency fallback."""
+    completion = await client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        temperature=0.2,
+        max_tokens=2048,
+    )
+    return completion.choices[0].message.content
+
+
+# ── Quota / rate-limit helpers ────────────────────────────────────────────────
+
+def _is_quota_error(exc: Exception) -> bool:
+    """Return True if *exc* represents a 429 rate-limit / quota-exhausted response."""
+    if isinstance(exc, genai_errors.ClientError):
+        # google.genai exposes the HTTP status code via .code
+        if getattr(exc, "code", None) == 429:
+            return True
+        # Fallback: inspect the message / status string
+        msg = (str(exc) + str(getattr(exc, "status", ""))).lower()
+        return "quota" in msg or "resource_exhausted" in msg or "429" in msg
+    return False
+
+
+# ── Main dispatcher ───────────────────────────────────────────────────────────
+
+# Free-tier Gemini models in priority order
+_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]
+
+
+async def evaluate_deck(
+    gemini_client: genai.Client,
+    deck_text: str,
+    groq_client: Optional[AsyncGroq] = None,
+    *,
+    primary_model: str = "gemini-2.5-flash",
+) -> EvaluationResponse:
+    """Dispatch evaluation across the provider chain and return a validated result.
+
+    Chain: primary_model → remaining Gemini models → Groq llama-3.3-70b-versatile.
+    A 429 from any Gemini model causes an immediate step-down with no sleep.
+    Groq is only called if all Gemini models are quota-exhausted.
+    """
+    cleaned = preprocess_text(deck_text)
+    user_prompt = build_user_prompt(cleaned)
+
+    # Build the ordered chain: primary first, then the rest
+    gemini_chain = [primary_model] + [m for m in _GEMINI_MODELS if m != primary_model]
+
+    last_exc: Exception | None = None
+
+    for model_name in gemini_chain:
         try:
-            # If it's the primary model, use it directly. Otherwise, instantiate fallback.
-            if model_name == primary_name:
-                current_model = model
-            else:
-                current_model = genai.GenerativeModel(
-                    model_name=model_name,
-                    system_instruction=SYSTEM_PROMPT,
-                    generation_config=gen_config,
+            logger.info("Trying Gemini model: %s", model_name)
+            raw = await _call_gemini(gemini_client, model_name, user_prompt)
+            return parse_and_validate(raw)
+        except genai_errors.ClientError as exc:
+            if _is_quota_error(exc):
+                logger.warning(
+                    "Gemini %s quota exhausted — stepping down. %s", model_name, exc
                 )
-            
-            response = await current_model.generate_content_async(user_prompt)
-            raw_text: str = response.text
-            return parse_and_validate(raw_text)
-        except (google_exceptions.ResourceExhausted, google_exceptions.GoogleAPIError) as exc:
-            print(f"Model {model_name} failed: {exc}. Trying fallback model if available...")
+                last_exc = exc
+            else:
+                # Non-quota API errors (auth, invalid request) are fatal
+                logger.error("Gemini %s API error (non-recoverable): %s", model_name, exc)
+                raise
+        except Exception as exc:
+            # Catch-all for unexpected SDK errors
+            logger.error("Gemini %s unexpected error: %s", model_name, exc)
+            raise
+
+    # All Gemini models quota-exhausted — try Groq
+    if groq_client is not None:
+        try:
+            logger.info("All Gemini models exhausted. Falling back to Groq.")
+            raw = await _call_groq(groq_client, user_prompt)
+            return parse_and_validate(raw)
+        except APIStatusError as exc:
+            logger.error("Groq API error: %s", exc)
             last_exc = exc
 
-    # If all models failed, raise the final exception
-    if last_exc:
-        raise last_exc
-    raise ValueError("Evaluation failed: No model succeeded.")
+    # Every provider failed
+    raise last_exc or RuntimeError("All providers failed with no recorded exception.")
 
 
-# ── Parsing & validation ────────────────────────────────────────────────────
+# ── Parsing & validation ──────────────────────────────────────────────────────
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
 
 def _strip_markdown_fences(text: str) -> str:
-    """Remove accidental ```json ... ``` wrappers from the LLM output."""
     match = _FENCE_RE.search(text)
-    if match:
-        return match.group(1).strip()
-    return text.strip()
+    return match.group(1).strip() if match else text.strip()
 
 
-def _clamp_scores(data: dict) -> dict:
-    """Recursively clamp any key ending in 'score' to [0, 100]."""
+def _clamp_scores(data: dict) -> None:
+    """In-place recursive clamp of all score fields to [0, 100]."""
     for key, value in data.items():
         if isinstance(value, dict):
             _clamp_scores(value)
-        elif key == "score" or key == "overall_score":
-            if isinstance(value, (int, float)):
-                data[key] = max(0, min(100, int(value)))
-            elif isinstance(value, str):
-                try:
-                    num_val = float(value)
-                    data[key] = max(0, min(100, int(num_val)))
-                except ValueError:
-                    pass
-    return data
+        elif key in ("score", "overall_score") and isinstance(value, (int, float, str)):
+            try:
+                data[key] = max(0, min(100, int(float(value))))
+            except (ValueError, TypeError):
+                pass
 
 
 def parse_and_validate(raw_text: str) -> EvaluationResponse:
-    """Parse Gemini output into a validated EvaluationResponse.
+    """Parse and validate an LLM response string into an EvaluationResponse.
 
     Raises:
-        ValueError: If the output cannot be parsed or validated, with the raw
-            Gemini output appended for debugging.
+        ValueError: with the raw output appended when parsing or validation fails.
     """
     cleaned = _strip_markdown_fences(raw_text)
 
     try:
         data = json.loads(cleaned)
     except json.JSONDecodeError:
-        # Fallback: try to extract JSON from text by finding the outer-most { ... }
-        start_idx = cleaned.find("{")
-        end_idx = cleaned.rfind("}")
-        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start != -1 and end > start:
             try:
-                data = json.loads(cleaned[start_idx:end_idx + 1])
+                data = json.loads(cleaned[start:end + 1])
             except json.JSONDecodeError as exc:
                 raise ValueError(
-                    f"Gemini returned invalid JSON (fallback parsing failed): {exc}\n\n--- RAW OUTPUT ---\n{raw_text}"
+                    f"invalid JSON (fallback extraction failed): {exc}"
+                    f"\n\n--- RAW OUTPUT ---\n{raw_text}"
                 ) from exc
         else:
             raise ValueError(
-                f"Gemini returned invalid JSON (no curly braces found): \n\n--- RAW OUTPUT ---\n{raw_text}"
+                f"invalid JSON (no curly braces found)"
+                f"\n\n--- RAW OUTPUT ---\n{raw_text}"
             )
 
     _clamp_scores(data)
-
-    # Clamp nested dimension scores
-    dims = data.get("dimensions", {})
-    for dim_value in dims.values():
-        if isinstance(dim_value, dict):
-            _clamp_scores(dim_value)
 
     try:
         return EvaluationResponse.model_validate(data)
     except Exception as exc:
         raise ValueError(
-            f"Gemini output failed schema validation: {exc}\n\n--- RAW OUTPUT ---\n{raw_text}"
+            f"schema validation failed: {exc}"
+            f"\n\n--- RAW OUTPUT ---\n{raw_text}"
         ) from exc
