@@ -271,6 +271,224 @@
     }
     .sample-toggle:hover { color: #7B9FFF; }
 
+    /* ── Input mode tabs ─────────────────────────────────────────────── */
+    .input-tabs {
+      display: flex;
+      gap: 0.35rem;
+      margin-bottom: 1rem;
+      padding: 0.25rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .input-tab {
+      flex: 1;
+      padding: 0.55rem 0.75rem;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      color: var(--muted);
+      font-family: var(--font-body);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+
+    .input-tab:hover { color: var(--text); }
+
+    .input-tab.active {
+      background: var(--surface-alt);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--border-light);
+    }
+
+    .input-panel-view { display: none; }
+    .input-panel-view.active { display: block; }
+
+    /* ── File upload zone ─────────────────────────────────────────────── */
+    .upload-zone {
+      position: relative;
+      min-height: 220px;
+      padding: 1.5rem;
+      border: 2px dashed var(--border-light);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .upload-zone:hover,
+    .upload-zone:focus-visible {
+      border-color: var(--accent);
+      background: var(--accent-dim);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .upload-zone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-dim);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .upload-zone.has-file {
+      cursor: default;
+      border-style: solid;
+      border-color: var(--border-light);
+      background: var(--bg);
+    }
+
+    .upload-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .upload-zone.has-file input[type="file"] { pointer-events: none; }
+
+    .upload-icon {
+      font-size: 2rem;
+      margin-bottom: 0.75rem;
+      opacity: 0.55;
+    }
+
+    .upload-title {
+      font-family: var(--font-heading);
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+    }
+
+    .upload-subtitle {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .upload-formats {
+      display: flex;
+      justify-content: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      margin-top: 0.85rem;
+    }
+
+    .format-tag {
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .file-meta {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-top: 0.85rem;
+      padding: 0.85rem 1rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      text-align: left;
+    }
+
+    .file-meta.visible { display: flex; }
+
+    .file-meta-info { min-width: 0; flex: 1; }
+
+    .file-meta-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-meta-size {
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      margin-top: 0.15rem;
+    }
+
+    .btn-remove-file {
+      flex-shrink: 0;
+      padding: 0.45rem 0.7rem;
+      background: var(--danger-dim);
+      border: 1px solid rgba(229, 77, 77, 0.25);
+      border-radius: 6px;
+      color: var(--danger);
+      font-family: var(--font-body);
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--transition);
+    }
+
+    .btn-remove-file:hover { background: rgba(229, 77, 77, 0.18); }
+
+    .upload-status {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 0.6rem;
+      margin-top: 0.85rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .upload-status.visible { display: flex; }
+
+    .upload-spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--border-light);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .upload-error {
+      display: none;
+      margin-top: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      background: var(--danger-dim);
+      border: 1px solid rgba(229, 77, 77, 0.25);
+      border-radius: var(--radius-sm);
+      color: var(--danger);
+      font-size: 0.8rem;
+      line-height: 1.5;
+      text-align: left;
+    }
+
+    .upload-error.visible { display: block; }
+
+    .upload-success {
+      display: none;
+      margin-top: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      background: var(--success-dim);
+      border: 1px solid rgba(46, 204, 138, 0.2);
+      border-radius: var(--radius-sm);
+      color: var(--success);
+      font-size: 0.8rem;
+      line-height: 1.5;
+      text-align: left;
+    }
+
+    .upload-success.visible { display: block; }
+
     /* ── Results Panel ────────────────────────────────────────────────── */
     .results-panel {
       min-height: 400px;
@@ -695,14 +913,52 @@
     <aside class="input-panel">
       <div class="panel-card">
         <h2>Pitch Deck Input</h2>
-        <p class="hint">Paste the full text content of your pitch deck below (100 – 100,000 characters).</p>
-        <textarea
-          id="deckInput"
-          class="deck-textarea"
-          placeholder="Paste your pitch deck text here…&#10;&#10;Include slides covering: Problem, Solution, Market, Traction, Team, Business Model, Ask."
-          spellcheck="false"
-        ></textarea>
-        <div class="char-count"><span id="charCount">0</span> / 100,000</div>
+        <p class="hint">Paste text or upload a pitch deck file — evaluation uses the same pipeline either way.</p>
+
+        <div class="input-tabs" role="tablist" aria-label="Input method">
+          <button class="input-tab active" id="tabPaste" type="button" role="tab" aria-selected="true" aria-controls="pastePanel">Paste Text</button>
+          <button class="input-tab" id="tabUpload" type="button" role="tab" aria-selected="false" aria-controls="uploadPanel">Upload File</button>
+        </div>
+
+        <div class="input-panel-view active" id="pastePanel" role="tabpanel" aria-labelledby="tabPaste">
+          <textarea
+            id="deckInput"
+            class="deck-textarea"
+            placeholder="Paste your pitch deck text here…&#10;&#10;Include slides covering: Problem, Solution, Market, Traction, Team, Business Model, Ask."
+            spellcheck="false"
+          ></textarea>
+          <div class="char-count"><span id="charCount">0</span> / 15,000</div>
+        </div>
+
+        <div class="input-panel-view" id="uploadPanel" role="tabpanel" aria-labelledby="tabUpload" hidden>
+          <div class="upload-zone" id="uploadZone" tabindex="0" role="button" aria-label="Upload pitch deck file">
+            <input type="file" id="fileInput" accept=".pdf,.docx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+            <div class="upload-prompt" id="uploadPrompt">
+              <div class="upload-icon">⬆</div>
+              <div class="upload-title">Drag &amp; drop your pitch deck</div>
+              <div class="upload-subtitle">or click to browse · max 25 MB</div>
+              <div class="upload-formats">
+                <span class="format-tag">.pdf</span>
+                <span class="format-tag">.docx</span>
+                <span class="format-tag">.pptx</span>
+              </div>
+            </div>
+          </div>
+          <div class="file-meta" id="fileMeta">
+            <div class="file-meta-info">
+              <div class="file-meta-name" id="fileName"></div>
+              <div class="file-meta-size" id="fileSize"></div>
+            </div>
+            <button class="btn-remove-file" id="removeFileBtn" type="button">Remove</button>
+          </div>
+          <div class="upload-status" id="uploadStatus" aria-live="polite">
+            <span class="upload-spinner"></span>
+            <span>Extracting text from file…</span>
+          </div>
+          <div class="upload-error" id="uploadError" role="alert"></div>
+          <div class="upload-success" id="uploadSuccess" role="status"></div>
+        </div>
+
         <button id="evaluateBtn" class="btn-evaluate" type="button">
           <span class="btn-label">◉ Evaluate Deck</span>
           <span class="spinner"></span>
@@ -716,7 +972,7 @@
       <div class="empty-state" id="emptyState">
         <div class="icon">◎</div>
         <h3>No Evaluation Yet</h3>
-        <p>Paste your pitch deck text and click Evaluate to receive VC-caliber analysis.</p>
+        <p>Paste your pitch deck text or upload a PDF, Word, or PowerPoint file to receive VC-caliber analysis.</p>
       </div>
     </section>
 
@@ -737,6 +993,183 @@
     const resultsPanel = document.getElementById('resultsPanel');
     const emptyState   = document.getElementById('emptyState');
     const footerNote   = document.getElementById('footerNote');
+    const tabPaste     = document.getElementById('tabPaste');
+    const tabUpload    = document.getElementById('tabUpload');
+    const pastePanel   = document.getElementById('pastePanel');
+    const uploadPanel  = document.getElementById('uploadPanel');
+    const uploadZone   = document.getElementById('uploadZone');
+    const fileInput    = document.getElementById('fileInput');
+    const fileMeta     = document.getElementById('fileMeta');
+    const fileNameEl   = document.getElementById('fileName');
+    const fileSizeEl   = document.getElementById('fileSize');
+    const removeFileBtn = document.getElementById('removeFileBtn');
+    const uploadStatus = document.getElementById('uploadStatus');
+    const uploadError  = document.getElementById('uploadError');
+    const uploadSuccess = document.getElementById('uploadSuccess');
+
+    const MAX_FILE_SIZE = 25 * 1024 * 1024;
+    const MAX_TEXT_LENGTH = 15000;
+    const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.pptx'];
+    let selectedFile = null;
+
+    /* ── Input mode tabs ──────────────────────────────────────────── */
+    function switchInputMode(mode) {
+      const isPaste = mode === 'paste';
+      tabPaste.classList.toggle('active', isPaste);
+      tabUpload.classList.toggle('active', !isPaste);
+      tabPaste.setAttribute('aria-selected', String(isPaste));
+      tabUpload.setAttribute('aria-selected', String(!isPaste));
+      pastePanel.classList.toggle('active', isPaste);
+      uploadPanel.classList.toggle('active', !isPaste);
+      pastePanel.hidden = !isPaste;
+      uploadPanel.hidden = isPaste;
+    }
+
+    tabPaste.addEventListener('click', () => switchInputMode('paste'));
+    tabUpload.addEventListener('click', () => switchInputMode('upload'));
+
+    /* ── File upload helpers ────────────────────────────────────── */
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function getFileExtension(name) {
+      const idx = name.lastIndexOf('.');
+      return idx === -1 ? '' : name.slice(idx).toLowerCase();
+    }
+
+    function clearUploadFeedback() {
+      uploadError.classList.remove('visible');
+      uploadError.textContent = '';
+      uploadSuccess.classList.remove('visible');
+      uploadSuccess.textContent = '';
+    }
+
+    function showUploadError(message) {
+      uploadSuccess.classList.remove('visible');
+      uploadError.textContent = message;
+      uploadError.classList.add('visible');
+    }
+
+    function showUploadSuccess(message) {
+      uploadError.classList.remove('visible');
+      uploadSuccess.textContent = message;
+      uploadSuccess.classList.add('visible');
+    }
+
+    function setExtracting(on) {
+      uploadStatus.classList.toggle('visible', on);
+      evaluateBtn.disabled = on;
+      removeFileBtn.disabled = on;
+    }
+
+    function clearSelectedFile() {
+      selectedFile = null;
+      fileInput.value = '';
+      fileMeta.classList.remove('visible');
+      uploadZone.classList.remove('has-file');
+      clearUploadFeedback();
+      setExtracting(false);
+    }
+
+    function setSelectedFile(file) {
+      selectedFile = file;
+      fileNameEl.textContent = file.name;
+      fileSizeEl.textContent = formatFileSize(file.size);
+      fileMeta.classList.add('visible');
+      uploadZone.classList.add('has-file');
+      clearUploadFeedback();
+    }
+
+    function validateClientFile(file) {
+      const ext = getFileExtension(file.name);
+      if (!ALLOWED_EXTENSIONS.includes(ext)) {
+        return `Unsupported file type. Please upload ${ALLOWED_EXTENSIONS.join(', ')}.`;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        return 'File is too large. Maximum size is 25 MB.';
+      }
+      if (file.size === 0) {
+        return 'File is empty.';
+      }
+      return null;
+    }
+
+    async function extractTextFromFile(file) {
+      const validationError = validateClientFile(file);
+      if (validationError) {
+        showUploadError(validationError);
+        return;
+      }
+
+      setSelectedFile(file);
+      setExtracting(true);
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const res = await fetch('/extract-text', { method: 'POST', body: formData });
+        const payload = await res.json().catch(() => ({ detail: res.statusText }));
+
+        if (!res.ok) {
+          throw new Error(payload.detail || `Extraction failed (${res.status})`);
+        }
+
+        deckInput.value = payload.deck_text;
+        charCount.textContent = payload.char_count.toLocaleString();
+        deckInput.style.height = 'auto';
+        deckInput.style.height = Math.min(deckInput.scrollHeight, 400) + 'px';
+
+        let message = `Extracted ${payload.char_count.toLocaleString()} characters from ${payload.filename}. Review the text in the Paste tab, then evaluate.`;
+        if (payload.truncated) {
+          message += ` Note: content was truncated to ${MAX_TEXT_LENGTH.toLocaleString()} characters for evaluation.`;
+        }
+        showUploadSuccess(message);
+        switchInputMode('paste');
+      } catch (e) {
+        showUploadError(e.message);
+      } finally {
+        setExtracting(false);
+      }
+    }
+
+    function handleFileSelection(fileList) {
+      const file = fileList && fileList[0];
+      if (!file) return;
+      extractTextFromFile(file);
+    }
+
+    fileInput.addEventListener('change', (e) => handleFileSelection(e.target.files));
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+      uploadZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((eventName) => {
+      uploadZone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('dragover');
+      });
+    });
+
+    uploadZone.addEventListener('drop', (e) => {
+      handleFileSelection(e.dataTransfer.files);
+    });
+
+    uploadZone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    removeFileBtn.addEventListener('click', () => clearSelectedFile());
 
     /* ── Character counter ────────────────────────────────────────── */
     deckInput.addEventListener('input', () => {
@@ -814,17 +1247,18 @@ Target milestones: 50K active merchants, $10M monthly volume by Month 18`;
       charCount.textContent = SAMPLE_DECK.length.toLocaleString();
       deckInput.style.height = 'auto';
       deckInput.style.height = Math.min(deckInput.scrollHeight, 400) + 'px';
+      switchInputMode('paste');
     });
 
     /* ── Evaluate ─────────────────────────────────────────────────── */
     evaluateBtn.addEventListener('click', async () => {
       const text = deckInput.value.trim();
       if (text.length < 100) {
-        showError('Input too short', 'Please paste at least 100 characters of pitch deck content.');
+        showError('Input too short', 'Please provide at least 100 characters of pitch deck content (paste text or upload a file).');
         return;
       }
-      if (text.length > 100000) {
-        showError('Input too long', 'Pitch deck text must be 100,000 characters or fewer.');
+      if (text.length > MAX_TEXT_LENGTH) {
+        showError('Input too long', `Pitch deck text must be ${MAX_TEXT_LENGTH.toLocaleString()} characters or fewer.`);
         return;
       }
 

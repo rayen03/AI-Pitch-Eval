@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+DECK_TEXT_MAX_LENGTH = 15000
+
 
 # ── Request ──────────────────────────────────────────────────────────────────
 
@@ -11,9 +13,16 @@ class EvaluationRequest(BaseModel):
     deck_text: str = Field(
         ...,
         min_length=100,
-        max_length=15000,
+        max_length=DECK_TEXT_MAX_LENGTH,
         description="Full text content of the pitch deck to evaluate.",
     )
+
+
+class ExtractTextResponse(BaseModel):
+    filename: str
+    char_count: int = Field(..., ge=100)
+    deck_text: str = Field(..., min_length=100, max_length=DECK_TEXT_MAX_LENGTH)
+    truncated: bool = False
 
 
 # ── Dimension sub-models ────────────────────────────────────────────────────

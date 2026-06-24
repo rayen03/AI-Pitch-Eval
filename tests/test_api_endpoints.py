@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -12,6 +15,16 @@ from main import app
 from tests.helpers import VALID_JSON_RESPONSE, load_fixture
 
 client = TestClient(app)
+
+
+def _make_docx_upload(paragraphs: list[str]) -> tuple[str, bytes, str]:
+    doc = Document()
+    for para in paragraphs:
+        doc.add_paragraph(para)
+    buf = io.BytesIO()
+    doc.save(buf)
+    content = buf.getvalue()
+    return ("deck.docx", content, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
 def _make_quota_error() -> genai_errors.ClientError:
@@ -157,6 +170,35 @@ def test_evaluate_non_quota_gemini_error_returns_502_without_groq_fallback():
     with fatal_error:
         response = client.post("/evaluate", json={"deck_text": "A" * 100})
     assert response.status_code == 502
+
+
+# ── POST /extract-text ────────────────────────────────────────────────────────
+
+def test_extract_text_valid_docx_returns_200():
+    filename, content, mime = _make_docx_upload(
+        [
+            "NovaPay — Frictionless Payments for Emerging Markets",
+            "Problem: Over 1.4 billion adults remain unbanked or underbanked.",
+            "Solution: Mobile-first payment platform with biometric KYC onboarding.",
+        ]
+    )
+    response = client.post(
+        "/extract-text",
+        files={"file": (filename, content, mime)},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["filename"] == filename
+    assert body["char_count"] >= 100
+    assert "NovaPay" in body["deck_text"]
+
+
+def test_extract_text_invalid_extension_returns_422():
+    response = client.post(
+        "/extract-text",
+        files={"file": ("notes.txt", b"x" * 200, "text/plain")},
+    )
+    assert response.status_code == 422
 
 
 # ── Other routes ──────────────────────────────────────────────────────────────
