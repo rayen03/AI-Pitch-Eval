@@ -1,0 +1,1 @@
+This is a plain text prose response from Gemini. It contains no JSON object, and does not have curly braces or structured key-value pairs representing evaluation dimensions. It is just raw text explaining that the pitch deck needs more research.

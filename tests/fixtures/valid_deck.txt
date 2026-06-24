@@ -1,0 +1,20 @@
+Company: Ryvlo
+Ryvlo is the all-in-one workspace for businesses.
+
+Problem:
+Businesses struggle with tool sprawl and subscription fatigue. Managing Notion for documentation, FreshBooks for invoicing, custom spreadsheets for project management, and separate tools for domain tracking creates data silos, organizational friction, and security risks.
+
+Solution:
+A unified, privacy-focused workspace that consolidates client CRM, project management, invoicing, and domain tracking into a single client portal. Includes row-level security and an AES-256 encrypted credential vault to protect critical client data.
+
+Market Opportunity:
+The SMB software market is massive and growing. The SAM for business workspace consolidation is estimated at $12B globally.
+
+Business Model:
+SaaS subscription starting at $49/month for small teams, scaling up to enterprise tiers.
+
+Traction:
+Over 50 pilot customers signed up in the first 3 months. Currently at $12k MRR, growing at 15% month-over-month.
+
+Team:
+Founded by software engineers and security experts with experience at Google, Okta, and leading venture firms.

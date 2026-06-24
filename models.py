@@ -11,7 +11,7 @@ class EvaluationRequest(BaseModel):
     deck_text: str = Field(
         ...,
         min_length=100,
-        max_length=100000,
+        max_length=15000,
         description="Full text content of the pitch deck to evaluate.",
     )
 
@@ -52,4 +52,4 @@ class EvaluationResponse(BaseModel):
     overall_verdict: Literal["Pass", "Conditional Pass", "Hard Pass"]
     fundability_signal: Literal["Strong", "Moderate", "Weak"]
     dimensions: EvaluationDimensions
-    top_3_investor_questions: list[str]
+    top_3_investor_questions: list[str] = Field(..., min_length=1)

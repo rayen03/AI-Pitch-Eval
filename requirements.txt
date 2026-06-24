@@ -3,3 +3,6 @@ uvicorn[standard]
 google-generativeai
 python-dotenv
 pydantic
+pytest
+pytest-asyncio
+httpx
