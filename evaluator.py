@@ -1,13 +1,17 @@
 """PitchLens — Prompt engineering, provider dispatch, parsing & validation.
 
 Provider chain (in order):
-  1. Gemini 2.5 Flash  (primary — free tier, 5 RPM)
+  1. Gemini 2.5 Flash  (primary — free tier, 10 RPM)
   2. Gemini 2.0 Flash  (secondary — free tier, 15 RPM)
   3. Groq / llama-3.3-70b-versatile  (tertiary — generous free tier, no RPM wall)
 
-Each provider is tried in sequence. A quota error (429) from Gemini causes an
-immediate step-down to the next provider — the user is never blocked waiting
-for a retry-after delay inside the chain.
+Design notes:
+- Groq is instantiated lazily inside _call_groq using an async context manager.
+  Instantiating AsyncGroq at module/startup time triggers an eager DNS probe which
+  raises [Errno 11002] getaddrinfo failed if the network is momentarily unavailable.
+- A 429 / ResourceExhausted from Gemini causes immediate step-down to the next
+  provider with no sleep — the user is never blocked by retry-after delays.
+- Non-quota Gemini errors (auth, invalid request) are fatal and bypass the chain.
 """
 
 from __future__ import annotations
@@ -24,6 +28,8 @@ from groq import AsyncGroq, APIStatusError
 from models import EvaluationResponse
 
 logger = logging.getLogger(__name__)
+
+_MAX_OUTPUT_TOKENS = 8192
 
 # ── System prompt ─────────────────────────────────────────────────────────────
 
@@ -126,10 +132,10 @@ def preprocess_text(text: str) -> str:
 # ── Provider implementations ──────────────────────────────────────────────────
 
 async def _call_gemini(client: genai.Client, model_name: str, user_prompt: str) -> str:
-    """Attempt a single Gemini model call via the new google.genai SDK.
+    """Single Gemini model call via the google.genai SDK.
 
-    Raises:
-        genai_errors.ClientError: on quota (429) or other API errors.
+    Returns the raw text string. Raises genai_errors.APIError on quota or API failure.
+    Raises ValueError if the model returns an empty or blocked response.
     """
     response = await client.aio.models.generate_content(
         model=model_name,
@@ -138,69 +144,84 @@ async def _call_gemini(client: genai.Client, model_name: str, user_prompt: str) 
             system_instruction=SYSTEM_PROMPT,
             temperature=0.2,
             top_p=0.8,
-            max_output_tokens=2048,
+            max_output_tokens=_MAX_OUTPUT_TOKENS,
         ),
     )
-    return response.text
+
+    # response.text can be None when the response is safety-filtered or the
+    # candidate list is empty — treat this as a provider-level failure so the
+    # chain steps down to the next model rather than crashing with an AttributeError.
+    text = response.text
+    if not text or not text.strip():
+        raise ValueError(
+            f"empty LLM response from {model_name} "
+            "(response may have been safety-filtered or candidates list was empty)"
+        )
+
+    return text
 
 
-async def _call_groq(client: AsyncGroq, user_prompt: str) -> str:
-    """Call Groq with llama-3.3-70b-versatile as the emergency fallback."""
-    completion = await client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        temperature=0.2,
-        max_tokens=2048,
-    )
+async def _call_groq(api_key: str, user_prompt: str) -> str:
+    """Call Groq with llama-3.3-70b-versatile.
+
+    Creates a short-lived AsyncGroq client inside an async context manager to
+    avoid the eager DNS probe that AsyncGroq triggers on instantiation — which
+    causes [Errno 11002] getaddrinfo failed when called at module load time.
+    """
+    async with AsyncGroq(api_key=api_key) as client:
+        completion = await client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.2,
+            max_tokens=_MAX_OUTPUT_TOKENS,
+        )
     return completion.choices[0].message.content
 
 
-# ── Quota / rate-limit helpers ────────────────────────────────────────────────
+# ── Quota / error classification ──────────────────────────────────────────────
 
 def _is_quota_error(exc: Exception) -> bool:
-    """Return True if *exc* represents a retryable error (quota or service unavailable).
-
-    The Gemini SDK raises ``ClientError`` (429) or ``ServerError`` (503), both subclasses
-    of ``APIError``. We treat HTTP 429 and 503 as conditions that should trigger
-    fallback to the next provider in the chain.
-    """
+    """Return True for retryable provider errors (429, 503, ResourceExhausted)."""
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", None)
         if code in (429, 503):
             return True
         msg = (str(exc) + str(getattr(exc, "status", ""))).lower()
-        return "quota" in msg or "resource_exhausted" in msg or "unavailable" in msg or "503" in msg
+        return any(k in msg for k in ("quota", "resource_exhausted", "unavailable"))
     return False
+
+
+def _is_parse_failure(exc: ValueError) -> bool:
+    """Return True if a ValueError indicates a recoverable LLM output issue."""
+    msg = str(exc).lower()
+    return any(k in msg for k in ("truncated json", "invalid json", "empty llm"))
 
 
 # ── Main dispatcher ───────────────────────────────────────────────────────────
 
-# Free-tier Gemini models in priority order
 _GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]
 
 
 async def evaluate_deck(
     gemini_client: genai.Client,
     deck_text: str,
-    groq_client: Optional[AsyncGroq] = None,
+    groq_api_key: Optional[str] = None,
     *,
     primary_model: str = "gemini-2.5-flash",
 ) -> EvaluationResponse:
     """Dispatch evaluation across the provider chain and return a validated result.
 
     Chain: primary_model → remaining Gemini models → Groq llama-3.3-70b-versatile.
-    A 429 from any Gemini model causes an immediate step-down with no sleep.
-    Groq is only called if all Gemini models are quota-exhausted.
+    Step-down triggers: 429, 503, or unparseable output from Gemini.
+    Fatal (no step-down): non-quota Gemini API errors (auth failure, bad request).
     """
     cleaned = preprocess_text(deck_text)
     user_prompt = build_user_prompt(cleaned)
 
-    # Build the ordered chain: primary first, then the rest
     gemini_chain = [primary_model] + [m for m in _GEMINI_MODELS if m != primary_model]
-
     last_exc: Exception | None = None
 
     for model_name in gemini_chain:
@@ -210,39 +231,32 @@ async def evaluate_deck(
             return parse_and_validate(raw)
         except genai_errors.APIError as exc:
             if _is_quota_error(exc):
-                logger.warning(
-                    "Gemini %s quota exhausted — stepping down. %s", model_name, exc
-                )
+                logger.warning("Gemini %s quota exhausted — stepping down.", model_name)
                 last_exc = exc
             else:
-                # Non-quota API errors (auth, invalid request) are fatal
-                logger.error("Gemini %s API error (non-recoverable): %s", model_name, exc)
+                logger.error("Gemini %s fatal API error: %s", model_name, exc)
                 raise
-        except Exception as exc:
-            # Check if the unexpected error is due to quota or service unavailability (e.g., 503)
-            if _is_quota_error(exc):
-                logger.warning(
-                    "Gemini %s quota or service unavailable (caught as generic exception). Stepping down. %s",
-                    model_name,
-                    exc,
-                )
+        except ValueError as exc:
+            if _is_parse_failure(exc):
+                logger.warning("Gemini %s unparseable output — stepping down. %s", model_name, exc)
                 last_exc = exc
-                continue
             else:
-                logger.error("Gemini %s unexpected error: %s", model_name, exc)
                 raise
 
-    # All Gemini models quota-exhausted — try Groq
-    if groq_client is not None:
+    # All Gemini models exhausted — try Groq
+    if groq_api_key:
         try:
             logger.info("All Gemini models exhausted. Falling back to Groq.")
-            raw = await _call_groq(groq_client, user_prompt)
+            raw = await _call_groq(groq_api_key, user_prompt)
             return parse_and_validate(raw)
         except APIStatusError as exc:
             logger.error("Groq API error: %s", exc)
             last_exc = exc
+        except OSError as exc:
+            # Catches [Errno 11002] getaddrinfo failed and similar network errors
+            logger.error("Groq network error: %s", exc)
+            last_exc = exc
 
-    # Every provider failed
     raise last_exc or RuntimeError("All providers failed with no recorded exception.")
 
 
@@ -253,11 +267,16 @@ _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
 def _strip_markdown_fences(text: str) -> str:
     match = _FENCE_RE.search(text)
-    return match.group(1).strip() if match else text.strip()
+    if match:
+        return match.group(1).strip()
+    stripped = text.strip()
+    # Handle unclosed opening fence (truncated output)
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```(?:json)?\s*\n?", "", stripped, count=1)
+    return stripped.strip()
 
 
 def _clamp_scores(data: dict) -> None:
-    """In-place recursive clamp of all score fields to [0, 100]."""
     for key, value in data.items():
         if isinstance(value, dict):
             _clamp_scores(value)
@@ -272,25 +291,34 @@ def parse_and_validate(raw_text: str) -> EvaluationResponse:
     """Parse and validate an LLM response string into an EvaluationResponse.
 
     Raises:
-        ValueError: with the raw output appended when parsing or validation fails.
+        ValueError: with the raw output appended when parsing or schema validation fails.
     """
+    if not raw_text or not raw_text.strip():
+        raise ValueError("empty LLM response\n\n--- RAW OUTPUT ---\n(empty)")
+
     cleaned = _strip_markdown_fences(raw_text)
+    open_idx = cleaned.find("{")
+    close_idx = cleaned.rfind("}")
 
     try:
         data = json.loads(cleaned)
     except json.JSONDecodeError:
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start != -1 and end > start:
+        if open_idx != -1 and close_idx > open_idx:
             try:
-                data = json.loads(cleaned[start:end + 1])
+                data = json.loads(cleaned[open_idx:close_idx + 1])
             except json.JSONDecodeError as exc:
                 raise ValueError(
-                    f"invalid JSON (fallback extraction failed): {exc}"
+                    f"invalid JSON (brace-extraction failed): {exc}"
                     f"\n\n--- RAW OUTPUT ---\n{raw_text}"
                 ) from exc
+        elif open_idx != -1 and close_idx == -1:
+            raise ValueError(
+                "truncated JSON response (hit token limit before closing brace)"
+                f"\n\n--- RAW OUTPUT ---\n{raw_text}"
+            )
         else:
             raise ValueError(
-                f"invalid JSON (no curly braces found)"
+                "invalid JSON (no JSON object found in response)"
                 f"\n\n--- RAW OUTPUT ---\n{raw_text}"
             )
 

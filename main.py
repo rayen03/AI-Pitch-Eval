@@ -14,10 +14,10 @@ from fastapi.staticfiles import StaticFiles
 
 from google import genai
 from google.genai import errors as genai_errors
-from groq import AsyncGroq, APIStatusError
+from groq import APIStatusError
 
 from models import DECK_TEXT_MAX_LENGTH, EvaluationRequest, EvaluationResponse, ExtractTextResponse
-from evaluator import evaluate_deck, SYSTEM_PROMPT  # noqa: F401 (SYSTEM_PROMPT re-exported)
+from evaluator import evaluate_deck, SYSTEM_PROMPT  # noqa: F401
 from document_parser import DocumentParseError, extract_text_from_bytes, MAX_FILE_SIZE_BYTES
 
 logger = logging.getLogger(__name__)
@@ -30,21 +30,24 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 if not GEMINI_API_KEY:
     raise RuntimeError("GEMINI_API_KEY is not set in .env")
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")  # optional
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
-# ── Provider clients — initialised once at module level ───────────────────────
+# ── Provider clients ──────────────────────────────────────────────────────────
 
-# New google.genai async client — replaces the deprecated google.generativeai package
 gemini_client = genai.Client(api_key=GEMINI_API_KEY)
 
-# Groq client is optional — gracefully absent if key not set
-groq_client: AsyncGroq | None = AsyncGroq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+# Groq: pass the raw key string, NOT an AsyncGroq instance.
+# AsyncGroq triggers an eager DNS probe on instantiation which raises
+# [Errno 11002] getaddrinfo failed if the network is unavailable at startup.
+# The evaluator creates a short-lived AsyncGroq inside an async context manager
+# only when it actually needs to call Groq, avoiding this entirely.
+groq_api_key: str | None = GROQ_API_KEY
 
-if groq_client:
-    logger.info("Groq fallback provider initialised (model: llama-3.3-70b-versatile)")
+if groq_api_key:
+    logger.info("Groq fallback enabled (model: llama-3.3-70b-versatile)")
 else:
-    logger.warning("GROQ_API_KEY not set — Groq fallback provider disabled")
+    logger.warning("GROQ_API_KEY not set — Groq fallback disabled")
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
 
@@ -78,7 +81,7 @@ async def health():
     return {
         "status": "ok",
         "gemini_model": GEMINI_MODEL,
-        "groq_fallback": groq_client is not None,
+        "groq_fallback": groq_api_key is not None,
     }
 
 
@@ -121,7 +124,7 @@ async def evaluate_deck_endpoint(request: EvaluationRequest):
         return await evaluate_deck(
             gemini_client,
             request.deck_text,
-            groq_client,
+            groq_api_key=groq_api_key,
             primary_model=GEMINI_MODEL,
         )
     except genai_errors.APIError as exc:

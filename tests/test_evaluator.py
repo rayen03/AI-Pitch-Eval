@@ -88,7 +88,14 @@ def test_parse_and_validate_raises_on_prose_input():
     prose = load_fixture("raw_text_response.txt")
     with pytest.raises(ValueError) as exc_info:
         parse_and_validate(prose)
-    assert "invalid JSON" in str(exc_info.value) or "no curly braces" in str(exc_info.value)
+    assert "invalid JSON" in str(exc_info.value) or "no JSON object" in str(exc_info.value)
+
+
+def test_parse_and_validate_raises_on_truncated_json():
+    truncated = '{\n  "startup_name": "NovaPay",\n  "dimensions": {'
+    with pytest.raises(ValueError) as exc_info:
+        parse_and_validate(truncated)
+    assert "truncated JSON" in str(exc_info.value)
 
 
 def test_parse_and_validate_raises_on_schema_mismatch():
